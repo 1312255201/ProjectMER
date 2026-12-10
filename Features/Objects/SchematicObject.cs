@@ -1,12 +1,10 @@
 using AdminToys;
-using System.Reflection;
 using LabApi.Features.Wrappers;
 using Mirror;
 using ProjectMER.Events.Handlers;
 using ProjectMER.Features.Enums;
 using ProjectMER.Features.Extensions;
 using ProjectMER.Features.Serializable.Schematics;
-using ProjectMER.Patches;
 using UnityEngine;
 using Utf8Json;
 using Utils.NonAllocLINQ;
@@ -14,7 +12,7 @@ using Object = UnityEngine.Object;
 
 namespace ProjectMER.Features.Objects;
 
-public class SchematicObject : MonoBehaviour
+public partial class SchematicObject : MonoBehaviour
 {
 	/// <summary>
 	/// Gets the schematic name.
@@ -130,7 +128,7 @@ public class SchematicObject : MonoBehaviour
 	public AnimationController AnimationController => AnimationController.Get(this);
 
 	/// <summary>
-	/// Gets the players that can see this schematic. <see langword="null"/> means everyone can see it.
+	/// Gets the visibility allowlist. Null allows everyone; distance filtering still applies.
 	/// </summary>
 	public IReadOnlyCollection<Player>? VisiblePlayers => _visiblePlayers;
 
@@ -191,14 +189,15 @@ public class SchematicObject : MonoBehaviour
 
 	private void LateUpdate()
 	{
-		if (_followedPlayer == null)
-			return;
-		if (!_followedPlayer.IsOnline || _followTarget == null)
+		if (_followedPlayer != null)
 		{
-			StopFollowing();
-			return;
+			if (!_followedPlayer.IsOnline || _followTarget == null)
+				StopFollowing();
+			else
+				UpdateFollowTransform();
 		}
-		UpdateFollowTransform();
+		if (ProjectMER.Singleton != null && Time.unscaledTime >= _nextVisibilityCheck)
+			RebuildVisibility();
 	}
 
 	private void UpdateFollowTransform()
@@ -229,7 +228,7 @@ public class SchematicObject : MonoBehaviour
 
 		AddRigidbodies();
 		AddAnimators();
-		HideFromDisallowedPlayers();
+		InitializeVisibility();
 
 		Schematic.OnSchematicSpawned(new(this, Name));
 
@@ -352,15 +351,11 @@ public class SchematicObject : MonoBehaviour
 		NetworkServer.Destroy(gameObject);
 	}
 
-	/// <summary>Replaces the visibility list; null makes the schematic visible to everyone.</summary>
+	/// <summary>Replaces the allowlist; null allows everyone, subject to distance filtering.</summary>
 	public void SetVisiblePlayers(IEnumerable<Player>? players)
 	{
 		HashSet<Player>? updated = players == null ? null : new HashSet<Player>(players.Where(player => player != null));
 		_visiblePlayers = updated;
-		if (updated == null)
-			RestrictedVisibilitySchematics.Remove(this);
-		else
-			RestrictedVisibilitySchematics.Add(this);
 		RebuildVisibility();
 	}
 
@@ -390,22 +385,7 @@ public class SchematicObject : MonoBehaviour
 		return true;
 	}
 
-	private void RebuildVisibility()
-	{
-		NetworkIdentity[] identities = GetComponentsInChildren<NetworkIdentity>(true);
-		// Hide children before their parents, and spawn parents before children.
-		for (int i = identities.Length - 1; i >= 0; i--)
-		{
-			NetworkIdentity identity = identities[i];
-			if (identity != null && identity.netId != 0)
-				SchematicRebuildObserversPatch.Refresh(identity, this, add: false);
-		}
-		foreach (NetworkIdentity identity in identities)
-		{
-			if (identity != null && identity.netId != 0)
-				SchematicRebuildObserversPatch.Refresh(identity, this, remove: false);
-		}
-	}
+	private void RebuildVisibility() => UpdateVisibility();
 
 	private void DestroyNetworkChildren()
 	{
@@ -431,8 +411,6 @@ public class SchematicObject : MonoBehaviour
 			if (player != null)
 				_visiblePlayers.Add(player);
 		}
-
-		RestrictedVisibilitySchematics.Add(this);
 	}
 
 	internal bool Allows(NetworkConnection connection)
@@ -459,33 +437,6 @@ public class SchematicObject : MonoBehaviour
 		return false;
 	}
 
-	internal void HideFromDisallowedPlayers()
-	{
-		if (_visiblePlayers == null)
-			return;
-
-		foreach (NetworkIdentity identity in GetComponentsInChildren<NetworkIdentity>(true))
-		{
-			if (identity == null || identity.netId == 0 || identity.observers == null || identity.observers.Count == 0)
-				continue;
-
-			List<NetworkConnectionToClient> denied = [];
-			foreach (NetworkConnectionToClient connection in identity.observers.Values)
-			{
-				if (connection != null && !Allows(connection))
-					denied.Add(connection);
-			}
-
-			if (denied.Count == 0)
-				continue;
-
-			foreach (NetworkConnectionToClient connection in denied)
-			{
-				RemoveFromObserving?.Invoke(connection, [identity, false]);
-				identity.observers.Remove(connection.connectionId);
-			}
-		}
-	}
 
 	private void OnDestroy()
 	{
@@ -495,19 +446,11 @@ public class SchematicObject : MonoBehaviour
 			DestroyNetworkChildren();
 			NetworkServer.Destroy(gameObject);
 		}
-		RestrictedVisibilitySchematics.Remove(this);
 		AnimationController.Dictionary.Remove(this);
+		ActiveSchematics.Remove(this);
 		Schematic.OnSchematicDestroyed(new(this, Name));
 	}
 
-	internal static readonly HashSet<SchematicObject> RestrictedVisibilitySchematics = [];
-
-	private static readonly MethodInfo? RemoveFromObserving = typeof(NetworkConnectionToClient).GetMethod(
-		"RemoveFromObserving",
-		BindingFlags.Instance | BindingFlags.NonPublic,
-		null,
-		[typeof(NetworkIdentity), typeof(bool)],
-		null);
 
 	internal Dictionary<int, Transform> ObjectFromId = [];
 

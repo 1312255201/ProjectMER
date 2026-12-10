@@ -1,4 +1,5 @@
 using CommandSystem;
+using System.Globalization;
 using LabApi.Features.Wrappers;
 using ProjectMER.Features;
 using ProjectMER.Features.Objects;
@@ -14,7 +15,7 @@ public class VisibilityTest : ICommand
 
 	public string Command => "vistest";
 	public string[] Aliases => [];
-	public string Description => "Test schematic visibility and following: spawn, add, remove, follow, stop, list, destroy.";
+	public string Description => "Test schematic visibility and following: spawn, add, remove, follow, stop, culling, list, destroy.";
 
 	public bool Execute(ArraySegment<string> arguments, ICommandSender sender, out string response)
 	{
@@ -32,7 +33,7 @@ public class VisibilityTest : ICommand
 		{
 			RemoveDestroyed();
 			response = Models.Count == 0 ? "No test schematics." : string.Join("\n", Models.Select(pair =>
-				$"#{pair.Key}: {pair.Value.Name}; visible player IDs: {string.Join(", ", pair.Value.VisiblePlayers?.Where(p => p != null).Select(p => p.PlayerId) ?? Enumerable.Empty<int>())}"));
+				$"#{pair.Key}: {pair.Value.Name}; allowlist: {(pair.Value.VisiblePlayers == null ? "everyone" : string.Join(", ", pair.Value.VisiblePlayers.Where(p => p != null).Select(p => p.PlayerId)))}; culling: {pair.Value.DistanceCullingEnabled} ({pair.Value.ShowDistance}/{pair.Value.HideDistance}m); observers: {pair.Value.ObserverCount}; shows/hides: {pair.Value.VisibilityShows}/{pair.Value.VisibilityHides}"));
 			return true;
 		}
 
@@ -66,6 +67,35 @@ public class VisibilityTest : ICommand
 				response = $"Could not spawn schematic: {exception.Message}";
 				return false;
 			}
+		}
+
+		if (action == "culling" && (arguments.Count == 3 || arguments.Count == 5))
+		{
+			RemoveDestroyed();
+			if (!int.TryParse(arguments.At(1), out int id) || !Models.TryGetValue(id, out SchematicObject model))
+			{
+				response = "Unknown test schematic ID. Use mp vistest list.";
+				return false;
+			}
+			string mode = arguments.At(2).ToLowerInvariant();
+			if (mode == "off" && arguments.Count == 3)
+				model.DisableDistanceCulling();
+			else if (mode == "on")
+			{
+				float show = 50f, hide = 80f;
+				if (arguments.Count == 5 && (!float.TryParse(arguments.At(3), NumberStyles.Float, CultureInfo.InvariantCulture, out show) ||
+					!float.TryParse(arguments.At(4), NumberStyles.Float, CultureInfo.InvariantCulture, out hide)))
+				{
+					response = "Distances must be numeric world units.";
+					return false;
+				}
+				try { model.EnableDistanceCulling(show, hide); }
+				catch (ArgumentOutOfRangeException exception) { response = exception.Message; return false; }
+			}
+			else
+				return Usage(out response);
+			response = $"Schematic #{id}: distance culling {model.DistanceCullingEnabled}, show/hide {model.ShowDistance}/{model.HideDistance}m; observers {model.ObserverCount}.";
+			return true;
 		}
 
 		if ((action == "add" || action == "remove" || action == "follow" || action == "stop" || action == "destroy") &&
@@ -144,7 +174,7 @@ public class VisibilityTest : ICommand
 
 	private static bool Usage(out string response)
 	{
-		response = "Usage: mp vistest spawn <schematicName> <playerId> | add/remove/follow <modelId> <playerId> | stop/destroy <modelId> | list";
+		response = "Usage: mp vistest spawn <schematicName> <playerId> | add/remove/follow <modelId> <playerId> | stop/destroy <modelId> | culling <modelId> off | culling <modelId> on [showDistance hideDistance] | list";
 		return false;
 	}
 }

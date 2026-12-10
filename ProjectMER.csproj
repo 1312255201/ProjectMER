@@ -9,6 +9,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Remove="Tests/**/*.cs" />
     <PackageReference Include="Lib.Harmony" Version="2.3.6" />
   </ItemGroup>
 
@@ -30,6 +31,9 @@
     </Reference>
     <Reference Include="NorthwoodLib">
       <HintPath>..\GeZiExiled\packages\Input\NorthwoodLib.dll</HintPath>
+    </Reference>
+    <Reference Include="Pooling">
+      <HintPath>..\GeZiExiled\packages\Input\Pooling.dll</HintPath>
     </Reference>
     <Reference Include="Unity.TextMeshPro">
       <HintPath>..\GeZiExiled\packages\Input\Unity.TextMeshPro.dll</HintPath>

@@ -9,6 +9,7 @@ using ProjectMER.Commands.Utility;
 using ProjectMER.Configs;
 using ProjectMER.Events.Handlers.Internal;
 using ProjectMER.Features;
+using ProjectMER.Features.Objects;
 
 namespace ProjectMER;
 
@@ -112,6 +113,11 @@ public class ProjectMER : Plugin<Config>
 	public override void Disable()
 	{
 		VisibilityTest.Clear();
+		foreach (SchematicObject schematic in SchematicObject.ActiveSchematics.ToArray())
+		{
+			if (schematic != null)
+				schematic.DisableDistanceCulling();
+		}
 		Singleton = null!;
 		_harmony.UnpatchAll();
 

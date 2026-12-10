@@ -13,14 +13,14 @@ public static class SchematicVisibilityCheckObserverPatch
 		if (!__result || !TryGet(identity, out SchematicObject schematic))
 			return;
 
-		if (!schematic.Allows(newObserver))
+		if (!schematic.ShouldObserve(newObserver))
 			__result = false;
 	}
 
 	internal static bool TryGet(NetworkIdentity identity, out SchematicObject schematic)
 	{
 		schematic = null!;
-		if (identity == null || SchematicObject.RestrictedVisibilitySchematics.Count == 0)
+		if (identity == null)
 			return false;
 
 		try
@@ -32,12 +32,12 @@ public static class SchematicVisibilityCheckObserverPatch
 			return false;
 		}
 
-		return schematic != null && schematic.VisiblePlayers != null;
+		return schematic != null;
 	}
 }
 
 // Mirror's default interest management does not rebuild existing observers.
-// Maintain both sides of Mirror's observer relationship for restricted models.
+// Maintain both sides of Mirror's observer relationship for models managed by this plugin.
 [HarmonyPatch(typeof(NetworkServer), nameof(NetworkServer.RebuildObservers))]
 public static class SchematicRebuildObserversPatch
 {
@@ -57,15 +57,7 @@ public static class SchematicRebuildObserversPatch
 		if (identity == null || identity.netId == 0 || identity.observers == null)
 			return;
 
-		HashSet<NetworkConnectionToClient> desired = [];
-		foreach (NetworkConnectionToClient connection in NetworkServer.connections.Values)
-		{
-			if (connection != null && connection.isReady && schematic.Allows(connection))
-				desired.Add(connection);
-		}
-		NetworkConnectionToClient? local = NetworkServer.localConnection;
-		if (local != null && local.isReady && schematic.Allows(local))
-			desired.Add(local);
+		HashSet<NetworkConnectionToClient> desired = schematic.DesiredObservers;
 
 		if (remove)
 		{
@@ -82,7 +74,7 @@ public static class SchematicRebuildObserversPatch
 		{
 			foreach (NetworkConnectionToClient connection in desired)
 			{
-				if (!identity.observers.ContainsKey(connection.connectionId))
+				if (connection.isReady && !identity.observers.ContainsKey(connection.connectionId))
 					AddObserver.Invoke(identity, [connection]);
 			}
 		}
@@ -94,7 +86,7 @@ public static class SchematicRebuildObserversPatch
 public static class SchematicAddObserverPatch
 {
 	public static bool Prefix(NetworkIdentity __instance, NetworkConnectionToClient conn) =>
-		!SchematicVisibilityCheckObserverPatch.TryGet(__instance, out SchematicObject schematic) || schematic.Allows(conn);
+		!SchematicVisibilityCheckObserverPatch.TryGet(__instance, out SchematicObject schematic) || schematic.ShouldObserve(conn);
 }
 
 [HarmonyPatch(typeof(CustomInterestManagement), nameof(CustomInterestManagement.OnRebuildObservers))]
@@ -105,15 +97,8 @@ public static class SchematicVisibilityRebuildObserversPatch
 		if (newObservers == null || !SchematicVisibilityCheckObserverPatch.TryGet(identity, out SchematicObject schematic))
 			return true;
 
-		foreach (NetworkConnectionToClient connection in NetworkServer.connections.Values)
-		{
-			if (connection != null && connection.isReady && schematic.Allows(connection))
-				newObservers.Add(connection);
-		}
-
-		NetworkConnectionToClient? localConnection = NetworkServer.localConnection;
-		if (localConnection != null && schematic.Allows(localConnection))
-			newObservers.Add(localConnection);
+		newObservers.Clear();
+		newObservers.UnionWith(schematic.DesiredObservers);
 
 		return false;
 	}

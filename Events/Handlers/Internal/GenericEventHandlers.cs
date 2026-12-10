@@ -22,7 +22,6 @@ public class GenericEventsHandler : CustomEventsHandler
 		ToolGunHandler.PlayerSelectedObjectDict.Clear();
 		PickupEventsHandler.ButtonPickups.Clear();
 		PickupEventsHandler.PickupUsesLeft.Clear();
-		SchematicObject.RestrictedVisibilitySchematics.Clear();
 	}
 
 	public override void OnPlayerSpawning(PlayerSpawningEventArgs ev)
